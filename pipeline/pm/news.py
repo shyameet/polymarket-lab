@@ -45,6 +45,14 @@ assumes the copy takes the place of those takers; a real order would also move
 the price for whoever came next, so the cost is, if anything, understated for a
 thin market. A fill in the same second as the whale's may in truth have come just
 before it. Merges (exiting by combining both sides) are not seen as sales.
+
+THE REBUILT STRETCH (12 Nov - 21 Dec 2026)
+------------------------------------------
+Every event listing failed from 12 Nov (gzip_required), so for 39 days the account kept following the wallets
+listed that day. The owner asked for the account as it would have stood had the lists kept working. It was
+replayed on 21 Dec through step() above, unchanged, over every real fill, with each update's 10 biggest wallets
+rebuilt from the fills and the recorded merges and conversions up to that moment only. state["rebuilt"] holds the
+stretch and what the account really did in it; the page marks both.
 """
 
 from __future__ import annotations
@@ -113,7 +121,7 @@ DATA = [
     ("Jobless claims", r"jobless claims|initial claims", "08:30"),
     ("JOLTS", r"JOLTS|job openings", "10:00"),
 ]
-NON_US = re.compile(r"Eurozone|Euro area|German|\bUK\b|United Kingdom|Britain|Canada|Canadian|Japan|China|Korea|"
+NON_US = re.compile(r"Eurozone|Euro area|German|\bUK\b|\bU\.K\.|United Kingdom|Britain|Canada|Canadian|Japan|China|Korea|"
                     r"India|Australia|Brazil|Mexico|France|Spain|Ital|Argentin|Turk|Swiss|Switzerland", re.I)
 ONE_MEETING = re.compile(r"(decision|interest rates|rates?:|cuts? rates|hike|cut).*(meeting|in \w+\??$|: \w+ \d{4}$)", re.I)
 SKIP = re.compile(r"in 20\d\d\?|by \w+ \d|before 20\d\d|dissent|next fed|nothing ever|people.s bank|"
@@ -449,7 +457,8 @@ def fund_view(state: dict) -> dict:
             "baseline": r(sum(c["price"] for c in held_end) / len(held_end), 4) if held_end else None,
             "fees": r(state.get("fees", 0.0)),
             "gap_cents": r(100 * sum(gap) / len(gap), 2) if gap else None,
-            "counts": state["counts"], "max_dd": r(dd), "points": [[t, r(v)] for t, v in pts[-600:]],
+            "counts": state["counts"], "max_dd": r(dd), "rebuilt": state.get("rebuilt"),
+            "points": [[t, r(v)] for t, v in [*pts[:-1][::len(pts) // 600 + 1], pts[-1]]],     # the whole life, thinned
             "open": open_rows,
             "closed": [{**x, "pnl": r(x["pnl"]), "price": r(x["price"], 4), "whale_price": r(x["whale_price"], 4),
                         "cost": r(x["cost"])} for x in sorted(closed, key=lambda x: -x["close_ts"])]}

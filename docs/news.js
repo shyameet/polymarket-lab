@@ -184,6 +184,14 @@ export function initNews(ctx) {
     const path = document.createElementNS(ns, 'path');
     for (const [k, v] of Object.entries({ d: pts.map(([x, v], i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(v).toFixed(1)}`).join(''),
       fill: 'none', stroke: '#e97132', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' })) path.setAttribute(k, v);
+    const rb = f.rebuilt;
+    if (rb && rb.to > t0) {                                // the rebuilt stretch, shaded behind the line
+      const band = document.createElementNS(ns, 'rect');
+      const x0 = X(Math.max(rb.from, t0));
+      for (const [k, v] of Object.entries({ x: x0, y: 0, width: Math.max(0, X(Math.min(rb.to, t1)) - x0), height: H,
+        fill: '#e97132', 'fill-opacity': 0.09 })) band.setAttribute(k, v);
+      svg.append(band);
+    }
     svg.append(base, path);
     const wrap = el('div', 'nw-chart');
     wrap.append(svg);
@@ -197,10 +205,21 @@ export function initNews(ctx) {
     const f = F.fund;
     const sec = el('section', 'nw-fund');
     sec.append(el('h2', 'nw-h2', 'If you had copied these wallets with $1,000'));
-    sec.append(el('p', 'nw-lead', `Paper only, forward from ${istWhen(f.started)}: no back-test, nothing traded. `
+    sec.append(el('p', 'nw-lead', `Paper only, from ${istWhen(f.started)}, nothing traded. `
       + `When one of an event's 10 biggest wallets puts $${F.rules.signal_usd} or more into one outcome in an `
       + `India-time day, the account buys $${F.rules.stake} of the same outcome — not at the whale's price, `
       + 'but from the real fills that came after theirs, as a copier would.'));
+    const rb = f.rebuilt;
+    if (rb) {
+      sec.append(el('p', 'hint nw-rebuilt', `${istWhen(rb.from)} to ${istWhen(rb.to)} was rebuilt afterwards (shaded in `
+        + 'the chart). Our list of the biggest wallets was broken in that time, so these copies were not made live: they '
+        + 'were replayed from Polymarket\'s real trades with the same rules, using only what was known at each moment. '
+        + `The rebuilt lists name ${Math.round(rb.match * 100)}% of the real top 10 where both can be compared; leaving a `
+        + `wallet out of each list at random ended between ${usd(rb.low)} and ${usd(rb.high)}. One bet made `
+        + `${signed(rb.best.pnl)} of the profit (${rb.best.event} ${rb.best.label}, bought at ${cents(rb.best.price)}). `
+        + `What the account really did in that time, still following the wallets of ${istWhen(rb.from).split(',')[0]}: `
+        + `${signed(rb.actual_pnl)} on ${rb.actual_closed} bets, ending at ${usd(rb.actual_equity)}.`));
+    }
     const tiles = el('div', 'nw-tiles');
     const tile = (k, v, cls = '', sub = '') => {
       const d = el('div', 'nw-tile');
@@ -244,6 +263,7 @@ export function initNews(ctx) {
         rows.map((p) => {
           const bet = el('span');
           bet.append(el('b', null, p.label), el('br'), marketLink(p.title, p.slug));
+          if (rb && p.ts > rb.from && p.ts <= rb.to) bet.append(' ', el('span', 'tag plain', 'rebuilt'));
           const how = p.how === 'settled' ? (p.payout ? 'Won, paid $1' : 'Lost, paid $0')
             : 'Sold with the whale';
           return [istWhen(p.close_ts), bet, whaleName({ wallet: p.whale, name: p.whale_name }),

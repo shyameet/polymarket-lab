@@ -131,6 +131,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(classify('October Inflation US - Annual')['name'], 'CPI')
         self.assertIsNone(classify('How many Fed rate cuts in 2026?'))
         self.assertIsNone(classify('Germany GDP growth in Q3 2026'))
+        self.assertIsNone(classify('Sep-Nov Unemployment Rate - U.K.'))
         self.assertIsNone(classify('Jerome Powell out of Fed Board by...?'))
 
     def test_release_time_from_rules_text(self):
@@ -150,6 +151,17 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([t['wallet'] for t in top], [W])
         self.assertEqual(top[0]['usd'], 75)
         self.assertEqual(top[0]['side'], 'Yes on A')
+
+
+class ViewTest(unittest.TestCase):
+    def test_the_line_covers_the_whole_life_of_the_account(self):
+        s = fresh()
+        for n in (3, 601, 2400, 5000):
+            s['points'] = [[T0 + 60 * i, 1000.0 + i] for i in range(n)]
+            pts = news.fund_view(s)['points']
+            self.assertLessEqual(len(pts), 602)
+            self.assertEqual((pts[0], pts[-1]), ([T0, 1000.0], [T0 + 60 * (n - 1), 1000.0 + n - 1]))
+        self.assertIsNone(news.fund_view(s)['rebuilt'])
 
 
 class ReadTest(unittest.TestCase):
