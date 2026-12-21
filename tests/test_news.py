@@ -1,6 +1,10 @@
+import gzip
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pipeline'))
 from pm import news
@@ -146,6 +150,46 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([t['wallet'] for t in top], [W])
         self.assertEqual(top[0]['usd'], 75)
         self.assertEqual(top[0]['side'], 'Yes on A')
+
+
+class ReadTest(unittest.TestCase):
+    """12 Nov - 21 Dec 2026: Gamma refused every event listing (gzip_required) and the page said 'no news'."""
+
+    class Reply:
+        def __init__(self, body): self.body = body
+        def read(self): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+
+    def test_the_request_accepts_gzip_and_reads_both_kinds_of_reply(self):
+        want = {'events': [{'id': '1'}]}
+        for body in (gzip.compress(json.dumps(want).encode()), json.dumps(want).encode()):
+            asked = []
+
+            def urlopen(req, timeout=None):
+                asked.append(req.get_header('Accept-encoding'))
+                return self.Reply(body)
+
+            with mock.patch.object(news.api.urllib.request, 'urlopen', urlopen):
+                self.assertEqual(news.api._get('https://x', '/events/keyset', {'limit': 100}), want)
+            self.assertEqual(asked, ['gzip'])
+
+    def run_board(self, d, now, failed):
+        with mock.patch.object(news, 'build_board', lambda *a: ([], {}, {}, failed)), \
+                mock.patch.object(news, '_fills', lambda *a: ([], False)), \
+                mock.patch.object(news, '_fee_schedules', lambda c: {}), \
+                mock.patch.object(news, '_books_now', lambda t: {}):
+            news.build_news(now_ts=now, out_dir=d, log=lambda m: None)
+        return json.loads(Path(d, 'news.json').read_text(encoding='utf-8'))
+
+    def test_a_list_that_cannot_be_read_keeps_the_time_it_last_could(self):
+        with tempfile.TemporaryDirectory() as d:
+            ok = self.run_board(d, T0, 0)
+            self.assertEqual((ok['board_ok_at'], ok['board_failed']), (T0, 0))
+            bad = self.run_board(d, T0 + 7200, 19)
+            self.assertEqual((bad['generated_at'], bad['board_ok_at'], bad['board_failed']), (T0 + 7200, T0, 19))
+            again = self.run_board(d, T0 + 9000, 0)
+            self.assertEqual(again['board_ok_at'], T0 + 9000)
 
 
 if __name__ == '__main__':

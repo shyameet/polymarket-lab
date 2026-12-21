@@ -23,6 +23,7 @@ THE FIVE TRAPS THIS MODULE EXISTS TO ABSORB
 
 from __future__ import annotations
 
+import gzip
 import json
 import time
 import urllib.parse
@@ -106,10 +107,13 @@ def _get(base: str, path: str, params: dict[str, Any] | None = None,
     last: Exception | None = None
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": UA,
-                                                       "Accept": "application/json"})
+            # gzip: since 12 Nov 2026 Gamma answers HTTP 406 "gzip_required" to an /events page above 50 rows
+            # asked for without it (undocumented). A plain reply still arrives plain, so look at the bytes.
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json",
+                                                       "Accept-Encoding": "gzip"})
             with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read().decode("utf-8"))
+                raw = r.read()
+                return json.loads((gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).decode("utf-8"))
         except Exception as e:  # noqa: BLE001 - retry anything transient
             last = e
             if attempt == retries - 1:

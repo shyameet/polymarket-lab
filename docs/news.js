@@ -311,7 +311,11 @@ export function initNews(ctx) {
     const list = el('div', 'nw-list');
     const t = now();
     const events = [...F.events].sort((a, b) => (a.release_ts < t) - (b.release_ts < t) || a.release_ts - b.release_ts);
-    if (!events.length) list.append(el('p', 'tiny', 'No scheduled news market is open right now.'));
+    // a list that could not be read is not an empty calendar: say so once it has lasted two hours
+    if (F.board_failed && t - (F.board_ok_at || 0) > 2 * 3600) {
+      list.append(el('p', 'hint', `Polymarket's list of news markets could not be read${F.board_ok_at
+        ? ` since ${istWhen(F.board_ok_at)}` : ''}, so events may be missing here and the copy account may miss new ones.`));
+    } else if (!events.length) list.append(el('p', 'tiny', 'No scheduled news market is open right now.'));
     for (const e of events.slice(0, R.showEvents)) list.append(eventCard(e));
     root.append(list);
     if (events.length > R.showEvents) {

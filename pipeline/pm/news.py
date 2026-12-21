@@ -617,10 +617,14 @@ def build_news(*, now_ts: int, out_dir: str, workers: int = 6, log=print) -> dic
         keep = state["markets"] if board_failed else {p["condition"]: state["markets"].get(p["condition"], {})
                                                       for p in state["open"]}
         state["markets"] = {**keep, **markets_now}
+    # When the list was last read in full: from 12 Nov to 21 Dec 2026 every read failed while the page said "no
+    # scheduled news market is open", under a fresh update time.
+    if not board_failed:
+        state["board_ok_at"] = now_ts
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(state, fh, separators=(",", ":"), ensure_ascii=False)
     doc = {"generated_at": now_ts, "rules": RULES, "events": events, "fund": fund_view(state),
-           "last_run": state.get("last_run")}
+           "last_run": state.get("last_run"), "board_ok_at": state.get("board_ok_at"), "board_failed": board_failed}
     with open(os.path.join(out_dir, "news.json"), "w", encoding="utf-8") as fh:
         json.dump(doc, fh, separators=(",", ":"), ensure_ascii=False)
     return {"events": len(events), "equity": doc["fund"]["equity"]}
