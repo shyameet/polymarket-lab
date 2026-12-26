@@ -326,6 +326,7 @@ export function initNews(ctx) {
     ]) { const p = el('p'); p.innerHTML = html; ib.append(p); }
     intro.append(ib);
     root.append(intro);
+    root.append(fundSection(F));
 
     root.append(el('h2', 'nw-h2', 'Upcoming news'));
     const list = el('div', 'nw-list');
@@ -344,7 +345,6 @@ export function initNews(ctx) {
       more.addEventListener('click', () => { R.showEvents = events.length; render(); });
       root.append(more);
     }
-    root.append(fundSection(F));
   }
 
   return {
