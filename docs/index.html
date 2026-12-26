@@ -80,7 +80,6 @@
 
 <div class="subnav" id="subnav" role="tablist" aria-label="Views">
   <button class="sub" data-tab="markets" data-view="soon" role="tab" type="button">Closing soon</button>
-  <button class="sub" data-tab="markets" data-view="flows" role="tab" type="button">Crypto flows</button>
   <button class="sub" data-tab="news" data-view="news" role="tab" type="button">News &amp; whales</button>
   <button class="sub" data-tab="live" data-view="trades" role="tab" type="button">Trades</button>
   <button class="sub" data-tab="live" data-view="positions" role="tab" type="button">Holdings &amp; exits</button>
@@ -149,23 +148,6 @@
       <p><b>What it cannot see.</b> Only the buys it watched: if a whale already held the outcome, a sale counts
         against the part the fund copied. A whale leaving by merging both sides instead of selling is not seen,
         and the copy holds to the end.</p>
-      <p><b>D, E and F: real prices.</b> A, B and C buy and sell at the whale's own price, the best case. D, E
-        and F use the same rules (D follows A's, E follows B's, F follows C's), but only on the signals the recorder
-        on our server caught. That is most, not all, of A's, B's and C's signals, and each fund's page shows how
-        many. Every buy and sell is priced from the live order book at the moment the recorder heard the whale's
-        trade (about 0.1–0.2 s after it): $10 walked through the real sell orders, sales through the real buy
-        orders. Each card also shows the same copies at the whale's own price, so the gap is the real cost of
-        copying. No fill price is estimated: a copy the recorder could not price is left out. Fees are each
-        market's own Polymarket fee (most sports have none; 3-7% x price x (1 - price) elsewhere), checked against the
-        fees actually charged on the copied whale trades in Polygon's public record. Bets still open are valued at
-        what they would sell for right now, to the buy orders really waiting, after the fee. They are
-        rebuilt about every 15 minutes while their publisher runs (each page says when it last ran), and they
-        start on 4 Oct 2026 at 22:35 India time, when the server's recorder began.</p>
-      <p><b>G: the forward test.</b> G copies A's signals at real prices, like D, but skips any bet where the
-        whale paid under 20¢. Our study of every copy from 21 Sep to 5 Oct kept only that one rule: no topic and no
-        time of day paid once the real copy cost was counted. G starts on 5 Oct 2026 at 11:00 India time, and only
-        bets from then count. Its page sets out the verdict, which was fixed before G opened, and a table that keeps
-        testing every other idea the study looked at on new bets.</p>
     </div>
   </details>
   <div id="fund-root"></div>
@@ -414,23 +396,6 @@
   </p>
 </section>
 
-<!-- ───────────────────────────── CRYPTO FLOWS ───────────────────────────── -->
-<section id="view-flows" class="view" hidden>
-  <details class="about warn">
-    <summary>Large USDT/USDC moves on Ethereum — not a Polymarket trade; nothing here can be copied</summary>
-    <div class="about-body">
-      A wallet moving funds might precede a sale, might be a treasury rebalance, might be
-      nothing at all. Read this as a heads-up about where money is moving, not a signal to act
-      on. Public on-chain data, refreshed alongside everything else.
-    </div>
-  </details>
-
-  <div id="flows-stats" class="statrow"></div>
-
-  <ul id="flows-list" class="tape"></ul>
-  <p id="flows-empty" class="empty">Loading…</p>
-</section>
-
 <!-- ───────────────────────────── DRAWER ───────────────────────────── -->
 <div id="drawer" class="drawer" hidden>
   <div class="drawer-inner">
@@ -447,6 +412,6 @@
   <p class="tiny">Public data, research only. No trades are placed and no keys are held.</p>
 </footer>
 
-<script src="app.js?v=20261226a" type="module"></script>
+<script src="app.js?v=20261226b" type="module"></script>
 </body>
 </html>

@@ -21,7 +21,6 @@ import time
 from typing import Any
 
 from . import api
-from .crypto_flows import build_crypto_flows
 from .daily import build_daily
 from .feed import build_feed
 from .fund import build_fund
@@ -225,8 +224,6 @@ def main() -> int:
                     help="skip the open/recently-closed position tracker")
     ap.add_argument("--no-markets", action="store_true",
                     help="skip the closing-soon markets sweep")
-    ap.add_argument("--no-crypto-flows", action="store_true",
-                    help="skip the large-stablecoin-transfer sweep (Blockscout)")
     ap.add_argument("--no-daily", action="store_true",
                     help="skip the per-day recap of the worth-following whales")
     ap.add_argument("--no-fund", action="store_true",
@@ -332,7 +329,7 @@ def main() -> int:
         _write(os.path.join(args.out, "whale_positions.json"), positions)
 
     # One file per India-time day of what the worth-following whales opened, sold
-    # and won. Optional like crypto_flows: a failure here keeps the last written
+    # and won. Optional: a failure here keeps the last written
     # days and must never block the board from publishing.
     if not args.no_daily:
         try:
@@ -356,17 +353,6 @@ def main() -> int:
         markets_soon = build_markets_soon(now_ts=now_ts, log=log)
         meta["markets_soon"] = {k: len(v) for k, v in markets_soon["buckets"].items()}
         _write(os.path.join(args.out, "markets_soon.json"), markets_soon)
-
-    # Independent of Polymarket entirely -- Blockscout, not the data-api. One
-    # bad response here must not take down the whale board, so build.py's own
-    # try/except around a bad wallet score is mirrored at this call site too.
-    if not args.no_crypto_flows:
-        try:
-            crypto_flows = build_crypto_flows(now_ts=now_ts, log=log)
-            meta["crypto_flows"] = len(crypto_flows["flows"])
-            _write(os.path.join(args.out, "crypto_flows.json"), crypto_flows)
-        except Exception as e:  # noqa: BLE001 - optional section, never blocks a publish
-            log(f"  ! crypto_flows failed, skipping this cycle: {e}")
 
     _write(os.path.join(args.out, "meta.json"), meta)
 

@@ -114,16 +114,6 @@ export function weeks(days, start) {
   return [...out.values()].reverse();
 }
 
-/** The paper funds A, B and C plus the real-price funds D, E, F and G when their file is there: each
- *  copies its paper fund's signals (D←A, E←B, F←C; G←A without longshots) at the prices the order book really offered,
- *  built from the copy-price recorder. A file written before E and F carries D alone as `fund`.
- *  They join the cards, the chart and the details, never the live preview: their copies come from
- *  the recorder's own feed, not from this page's check. */
-export function withD(funds, d) {
-  const real = d?.funds || (d?.fund ? { D: d.fund } : {});
-  return { ...funds, ...real };
-}
-
 /** One fund's rule from fund.json: {max_hours, exclude}. A fund.json written before
  *  2026-10-03 carried only names; B was then the one fund with a rule. */
 export function ruleOf(rules, code) {
@@ -170,25 +160,22 @@ export function initFund(ctx) {
     relayURL, categorize } = ctx;
   let saved = 'A';
   try { saved = localStorage.getItem('whaleLab.fund') || 'A'; } catch { /* private window: default */ }
-  const R = { doc: null, d: null, missing: false, sel: saved, closedFilter: '', showOpen: 20, showClosed: 30,
+  const R = { doc: null, missing: false, sel: saved, closedFilter: '', showOpen: 20, showClosed: 30,
     allDays: false, polledAt: 0, live: null, liveBusy: false, liveAll: false };
   const root = document.querySelector('#fund-root');
   const now = () => Math.floor(Date.now() / 1000);
   const when = (ts) => (istDay(ts) === istDay(now()) ? istClock(ts) : `${shortDate(istDay(ts))} ${istClock(ts)}`);
-  const all = () => (R.doc ? withD(R.doc.funds, R.d) : {});
+  const all = () => (R.doc ? R.doc.funds : {});
 
   async function load() {
     try {
-      // Fund D's file is optional: without it the page is exactly the three funds
-      const [doc, d] = await Promise.all([snapshotJSON('data/fund/fund.json'),
-        snapshotJSON('data/fund_d.json').catch(() => null)]);
-      if (d && d.fund) R.d = d;
+      const doc = await snapshotJSON('data/fund/fund.json');
       if (doc && doc.funds) {
         R.doc = doc;
         R.missing = false;
       }
       if (R.doc && !all()[R.sel]) R.sel = Object.keys(R.doc.funds)[0];
-      if ((doc && doc.funds) || (d && d.fund)) render();
+      if (doc && doc.funds) render();
     } catch {
       // not written yet (the pipeline opens the funds on its first run) or mid-deploy
       R.missing = true;
@@ -370,7 +357,6 @@ export function initFund(ctx) {
     const name = el('div', 'fd-name');
     name.append(el('span', 'fd-code', code), el('span', null, f.name));
     box.append(name);
-    if (f.mirror) box.append(el('div', 'fd-since', `Real prices · fund ${f.mirror}'s signals`));
     // a fund added later says when its own record starts
     if (f.started && R.doc?.started && f.started - R.doc.started > 600) {
       box.append(el('div', 'fd-since', `Opened ${niceDate(istDay(f.started))}, ${istClock(f.started)} IST`));
@@ -390,10 +376,6 @@ export function initFund(ctx) {
     box.append(el('p', 'fd-facts', f.closed_n
       ? `Closed ${f.closed_n}: won ${f.won} (${pct(f.win_rate)}; the prices paid implied ${pct(f.baseline)}) · booked ${signed(f.realized)}`
       : 'Nothing closed yet.'));
-    if (f.twin) {
-      box.append(el('p', 'fd-facts', `At the whale's own prices the same copies: ${signed(f.twin.pnl)}. `
-        + `Real prices cost ${Math.round(f.cost_cents)}¢ a copy.`));
-    }
     return box;
   }
 
@@ -401,83 +383,6 @@ export function initFund(ctx) {
     const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
     return n;
-  }
-
-  /* ── H: the fair test (owner, 5 Oct): two books opened together with $1,000 each that take exactly the same
-   *  copies; one pays the whale's own price, the other the order book's. One card, both books side by side. ── */
-  function pairCard(code, f) {
-    const box = el('div', `fd-card fd-pair${code === R.sel ? ' sel' : ''}`);
-    box.tabIndex = 0;
-    box.setAttribute('role', 'button');
-    box.setAttribute('aria-pressed', String(code === R.sel));
-    const pick = () => {
-      R.sel = code; R.showOpen = 20; R.showClosed = 30; R.closedFilter = '';
-      try { localStorage.setItem('whaleLab.fund', code); } catch { /* not kept; fine */ }
-      render();
-    };
-    box.addEventListener('click', pick);
-    box.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
-    const name = el('div', 'fd-name');
-    name.append(el('span', 'fd-code', code), el('span', null, f.name));
-    box.append(name);
-    box.append(el('div', 'fd-since', `Opened ${niceDate(istDay(f.started))}, ${istClock(f.started)} IST · `
-      + `$${f.start.toLocaleString('en-US')} in each book · ${ruleText(f)} our server's recorder catches`));
-    const two = el('div', 'fd-two');
-    for (const [label, eq, pnl, cls] of [['At the whale\'s price', f.twin.equity, f.twin.pnl, 'whale'],
-      ['At the real price', f.equity, f.pnl, 'real']]) {
-      const side = el('div', `fd-side ${cls}`);
-      side.append(el('span', 'fd-side-k', label), el('div', 'fd-eq', usd(eq)),
-        el('div', `fd-pnl ${tone(pnl)}`, `${signed(pnl)} since the opening`));
-      two.append(side);
-    }
-    box.append(two);
-    const ch = pairChart(f);
-    if (ch) box.append(ch);
-    box.append(el('p', 'fd-facts', f.copied
-      ? `The same ${f.copied} ${f.copied === 1 ? 'copy' : 'copies'} in both books, with the same exits and settlements, `
-        + `so the gap is the price alone: ${Math.round(f.cost_cents)}¢ a copy · ${f.open_n} open · ${f.closed_n} closed`
-      : 'No copies yet. Both books take the first signal after the opening together.'));
-    return box;
-  }
-
-  function pairChart(f) {
-    const a = f.twin?.points || [], b = f.points || [];
-    if (a.length < 2 && b.length < 2) return null;
-    const all = [...a, ...b];
-    const t0 = Math.min(...all.map((p) => p[0])), t1 = Math.max(...all.map((p) => p[0]));
-    let lo = Math.min(f.start, ...all.map((p) => p[1])), hi = Math.max(f.start, ...all.map((p) => p[1]));
-    const pad = Math.max((hi - lo) * 0.12, 2);
-    lo -= pad; hi += pad;
-    const W = 600, H = 110;
-    const X = (t) => (t1 > t0 ? ((t - t0) / (t1 - t0)) * W : W);
-    const Y = (v) => H - ((v - lo) / (hi - lo)) * H;
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img',
-      'aria-label': 'Both books since the opening: the whale\'s price and the real price' });
-    svg.append(svgEl('line', { x1: 0, x2: W, y1: Y(f.start), y2: Y(f.start), stroke: '#5a5852',
-      'stroke-dasharray': '4 4', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
-    const line = (pts, color, width, dash) => {
-      if (pts.length < 2) return;
-      const attrs = { d: pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join(''),
-        fill: 'none', stroke: color, 'stroke-width': width, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' };
-      if (dash) attrs['stroke-dasharray'] = dash;
-      svg.append(svgEl('path', attrs));
-    };
-    line(a, COLOR_OTHER, 2, '6 4');          // the whale's price
-    line(b, COLOR_SEL, 2.5, '');             // the real price
-    const wrap = el('div', 'fd-pairwrap');
-    wrap.append(svg);
-    const legend = el('div', 'fd-legend');
-    for (const [text, bg] of [['at the whale\'s price', `repeating-linear-gradient(90deg, ${COLOR_OTHER} 0 6px, transparent 6px 10px)`],
-      ['at the real price', COLOR_SEL]]) {
-      const item = el('span');
-      const sw = el('span', 'fd-sw');
-      sw.style.background = bg;
-      item.append(sw, text);
-      legend.append(item);
-    }
-    legend.append(el('span', null, `${shortDate(istDay(t0))} ${istClock(t0)} to ${when(t1)} IST`));
-    wrap.append(legend);
-    return wrap;
   }
 
   // The fund being read is the brand orange; the others are grey, told apart by
@@ -750,151 +655,6 @@ export function initFund(ctx) {
     return el('p', 'tiny', `${parts.join(' · ')}.`);
   }
 
-  /* ── D, E and F: the same copies at the prices the order book really offered ── */
-  function ruleText(f) {
-    const r = f.rule || {};
-    if (r.entry === 'liquid_exact') {
-      return `${r.sections?.length ? `${r.sections.join(' and ')} markets only, and ` : ''}only where the order book `
-        + 'is deep (at least $1,000 of sell orders within 2¢ of the best price, spread 1¢ or less) and the whale\'s '
-        + 'exact price is still on offer';
-    }
-    if (r.min_price != null) return `every signal except where the whale paid under ${Math.round(r.min_price * 100)}¢`;
-    if (r.max_hours != null) return `markets scheduled to end within ${r.max_hours / 24} days`;
-    if (r.exclude?.length) return `every signal except ${r.exclude.map((c) => CAT_LABEL[c] || c).join(', ')} markets`;
-    return 'every signal';
-  }
-
-  function dNote(f, code) {
-    const d = R.d;
-    const box = el('div', 'rc-head fd-late');
-    box.append(el('h3', null, 'What real prices cost'));
-    const p = el('p', 'rc-copy');
-    p.append(`The same ${f.copied} copies with the same exits: at the whale's own prices `,
-      el('b', tone(f.twin.pnl), signed(f.twin.pnl)), ', at the prices the order book really offered ',
-      el('b', tone(f.pnl), signed(f.pnl)), `, so ${Math.round(f.cost_cents)}¢ a copy.`);
-    if (f.open_n && f.in_bets_quoted != null) {
-      p.append(` Its ${f.open_n} open ${f.open_n === 1 ? 'bet' : 'bets'} would sell for ${usd(f.in_bets)} right now `
-        + `(${usd(f.in_bets_quoted)} at Polymarket's quoted price).`);
-    }
-    box.append(p);
-    const mk = d.match && Object.keys(d.match).sort().pop();
-    const caught = mk ? ` On ${niceDate(mk)} the recorder caught ${d.match[mk].caught} of the paper funds' `
-      + `${d.match[mk].funds} copyable signals${d.match[mk].partial ? ' (it ran for part of that day)' : ''}.` : '';
-    const own = f.rule?.min_price != null || !!f.rule?.entry || !!f.rule?.sections?.length;
-    box.append(el('p', 'tiny', `Fund ${code} uses ${own ? `its own rule on fund ${f.mirror}'s signals`
-      : `fund ${f.mirror || 'A'}'s rule`} (${ruleText(f)}) on the signals the `
-      + 'copy-price recorder on our server caught, and prices every buy and sell from the live order book at the '
-      + 'moment it heard the whale\'s trade (about 0.1–0.2 s after it): $10 walked through the real sell orders, a '
-      + 'sale through the real buy orders. No fill price is estimated; a copy or sale the recorder could not price is '
-      + 'left out of both columns. '
-      + (d.valuation_note || 'Bets still open are valued at Polymarket\'s quoted price now, as in A, B and C, not at what '
-        + 'selling into the buy orders would get.')
-      + `${caught} Rebuilt about every 15 minutes while its publisher `
-      + `runs (last ${ago(d.generated_at)} ago, whale trades up to ${when(d.last)} IST), copies from `
-      + `${niceDate(istDay(f.started || d.first))} ${istClock(f.started || d.first)} IST. ${d.fee_note}`));
-    return box;
-  }
-
-  /* ── G: the one rule the data analytics kept, tested forward; every other candidate watched ── */
-  const VERDICT = {
-    'too early': 'too early to judge',
-    passes: 'PASSES: the bets it skips lose money at real prices (the filter helps; that alone does not mean G makes money)',
-    fails: 'FAILS: the bets it skips made money at real prices',
-    'not decided': 'not decided yet: losing, but not clearly enough',
-  };
-  function gPanel(f) {
-    const fw = R.d?.forward;
-    if (!fw?.verdict) return null;
-    const v = fw.verdict;
-    const sh = v.shadow;
-    const cut = Math.round(fw.min_price * 100);
-    const box = el('div', 'rc-head fd-late');
-    box.append(el('h3', null, 'Is skipping longshots worth it? The forward test'));
-    const p = el('p', 'rc-copy');
-    p.append(`Since ${niceDate(istDay(fw.from))} ${istClock(fw.from)} IST, G has made `, el('b', tone(f.pnl), signed(f.pnl)),
-      ' at real prices. Fund D, copying every signal over the same hours, made ',
-      el('b', tone(fw.d_same_days.real), signed(fw.d_same_days.real)), `. The bets G skips (the whale paid under ${cut}¢), `
-      + 'each copied at its real price with no cash limit: ', el('b', tone(sh.real), signed(sh.real)),
-      ` on ${sh.closed} closed${sh.open ? `, ${sh.open} still open` : ''}. Verdict: `, el('b', null, VERDICT[v.status] || v.status), '.');
-    box.append(p);
-    box.append(el('p', 'tiny', `Why this rule: our study of every copy from 21 Sep to 5 Oct searched 447 slices of the `
-      + 'bets (by topic, hour, weekday, price and bet size) and 225 whales, and two skeptics re-ran each finding. No topic '
-      + 'and no time of day paid once the real copy cost was counted; their rankings flipped from one week to the next. '
-      + `One rule held: copies where the whale paid under ${cut}¢ lost in both weeks, after costs, across 91 whales, `
-      + `because one 1¢ tick is a large share of a small price. It cuts a loss; it does not make a profit on its own. `
-      + `The rule and its verdict were fixed before G opened: after ${v.min_closed} skipped bets have closed and `
-      + `${v.min_days} days have passed, it passes if they lost money clearly (t at or below ${v.t_pass}, counting a `
-      + 'whale\'s same-day bets as one piece of evidence) and fails if they made money. Until then it keeps running '
-      + `(${v.days} days so far). The study's own numbers are not counted. A pass only says the filter cuts a loss; `
-      + 'whether copying pays at all is G\'s own result against zero, and so far no real-price fund has paid.'));
-    return box;
-  }
-
-  function watchPanel() {
-    const fw = R.d?.forward;
-    if (!fw?.watch?.length) return null;
-    const box = el('div');
-    box.append(el('h3', null, 'Best topics and times? Every idea, tested forward'));
-    box.append(el('p', 'tiny', `Each idea the study tested, now counted on new bets only: every signal since `
-      + `${niceDate(istDay(fw.from))} ${istClock(fw.from)} IST, copied at real prices with no cash limit, so no idea `
-      + 'crowds out another. In brackets: what the study found. t is how clearly a result differs from zero '
-      + '(roughly, beyond ±2 is unlikely to be luck), counting a whale\'s same-day bets as one piece of evidence.'));
-    const tcell = (t) => (t == null ? '—' : el('span', Math.abs(t) >= 2 ? tone(t) : 'mut', t.toFixed(1)));
-    box.append(table(['Idea', 'Closed (won)', 'Real prices', 'Whale\'s price', 't', 'Open'], fw.watch.map((w) => {
-      const [name, note] = w.label.split(' [');
-      return [[name, note ? el('small', 'mut', ` ${note.replace(/]$/, '')}`) : ''],
-        w.closed ? `${w.closed} (${w.won})` : '0', w.closed ? moneyCell(w.real) : '—', w.closed ? moneyCell(w.twin) : '—',
-        tcell(w.t), w.open ? `${w.open} · ${signed(w.open_pnl)}` : '0'];
-    })));
-    box.append(el('p', 'tiny', 'Closed bets only in the money columns; open bets are counted at what they would sell '
-      + 'for right now. One bet can sit in several rows (a topic, an hour and a price band).'));
-    return box;
-  }
-
-  function rulesPanel() {
-    const d = R.d;
-    if (!d?.rules?.length) return null;
-    const box = el('div');
-    box.append(el('h3', null, 'Can a copy get the whale\'s exact price?'));
-    box.append(el('p', 'tiny', `${d.rules.length} ways to buy, each fixed before the data it is judged on (rules 5 and `
-      + '6 from 5 Oct 01:15 IST). The test is the days from 5 Oct (India time). Under each result: the same copies at '
-      + 'the whale\'s own price.'));
-    const cell = (x) => (x.copies ? [moneyCell(x.real), el('small', 'mut', `${x.copies} copies · whale's price ${signed(x.twin)}`)]
-      : '—');
-    box.append(table(['How the copy buys', 'Test: from 5 Oct', 'All so far'],
-      d.rules.map((r, i) => [`${i + 1}. ${r.label}`, cell(r.fresh), cell(r.so_far)])));
-    return box;
-  }
-
-  function dCatTable(f) {
-    if (!f.cats?.length) return null;
-    const box = el('div');
-    box.append(el('h3', null, 'Where the money came from'));
-    box.append(table(['Topic', 'Won', 'Booked'], f.cats.map((c) => [
-      CAT_LABEL[c.category] || 'Other', `${c.won} of ${c.closed}`, moneyCell(c.realized)])));
-    box.append(el('p', 'tiny', 'Closed bets only, by topic, at the prices really offered.'));
-    return box;
-  }
-
-  function dSkips(f, code) {
-    const parts = [`${f.copied} copied`, `${f.skipped_held} skipped because the fund already held that outcome`];
-    if (f.skipped_filter) {
-      const r = f.rule || {};
-      const why = r.sections?.length ? `as not ${r.sections.join(' or ')} markets (fund ${code}'s rule)`
-        : r.min_price != null ? `because the whale paid under ${Math.round(r.min_price * 100)}¢ (fund ${code}'s rule)`
-          : `${r.max_hours != null ? `because the market ends later than ${r.max_hours / 24} days out`
-            : `as ${(r.exclude || []).map((c) => CAT_LABEL[c] || c).join(', ')} markets`} (fund ${f.mirror}'s rule)`;
-      parts.push(`${f.skipped_filter} skipped ${why}`);
-    }
-    if (f.rule_skip && f.rule?.entry === 'liquid_exact') {
-      parts.push(`${f.rule_skip} skipped because the order book was thin or the whale's price was gone (fund ${code}'s rule)`);
-    }
-    parts.push(`${f.unpriced} not priced (no fresh order book within 2 s)`, `${f.late} seen too late to copy`,
-      `${f.missed_cash} missed for lack of cash`,
-      `${f.exits - f.exit_unpriced - f.exit_late} of ${f.exits} whale sells followed`, `${usd(f.fees)} paid in fees`);
-    return el('p', 'tiny', `${parts.join(' · ')}.`);
-  }
-
   function render() {
     if (!root || state.view !== 'fund') return;
     const y = window.scrollY;
@@ -907,50 +667,18 @@ export function initFund(ctx) {
       return;
     }
     root.append(statusLine(F));
-    // D to I live on the server's recorder: never let a fresh update time hide that it stopped
-    if (R.d?.last && now() - R.d.last > 6 * 3600) {
-      root.append(el('p', 'hint fd-full', 'The recorder on our server has stopped: the newest whale trade D to I have seen '
-        + `is from ${niceDate(istDay(R.d.last))} ${istClock(R.d.last)} IST. They take no new copies until it runs again; `
-        + 'bets they already hold are still valued and settled.'));
-    }
     const funds = all();
-    // the fair test first (H: one card holding both books), then the two kinds of fund, each in its own row
-    const pairs = Object.entries(funds).filter(([, x]) => x.pair && x.twin);
-    if (pairs.length) {
-      root.append(el('h3', 'fd-group', 'The fair test — same trades, two prices'),
-        el('p', 'tiny fd-group-note', 'Two books opened at the same moment with the same cash, taking exactly the same '
-          + 'copies of every signal: one pays the whale\'s own price, the other the price the order book really offered. '
-          + 'The rows below are separate funds with their own cash and start times, so they hold different trades.'));
-      const cards = el('div', 'fd-cards');
-      for (const [code, f] of pairs) cards.append(pairCard(code, f));
-      root.append(cards);
-    }
-    const groups = [
-      ['Whale\'s price — the best case', 'A, B and C buy and sell at the whale\'s own price, in the same second: '
-        + 'what a perfect copy would make. '
-        + (F.fee_basis?.valued_from
-          ? `From ${niceDate(istDay(F.fee_basis.switch))} ${istClock(F.fee_basis.switch)} IST every new copy and sale `
-            + 'pays its market\'s own Polymarket fee, and open bets are valued at what they would sell for right now '
-            + `(since ${istClock(F.fee_basis.valued_from)} IST). Trades booked before then kept the flat 5% fee `
-            + 'estimate: redoing them would change the cash, and so which later bets were affordable.'
-          : 'Their fees are a flat 5% estimate and their open bets are valued at the quoted price; D to H use each '
-            + 'market\'s real fee and what open bets would sell for right now.'),
-      Object.entries(funds).filter(([, x]) => !x.twin)],
-      ['Real prices — what a copy really gets', 'D, E and F use A\'s, B\'s and C\'s rules on the signals our server\'s '
-        + 'recorder caught, priced from the live order book the moment it heard the whale\'s trade (about 0.1–0.2 s '
-        + `after it).${funds.I ? ' I is the owner\'s pick: weather trades only, and only when the order book is deep '
-          + 'and the whale\'s exact price is still on offer — about one trade a day, so it fills slowly.' : ''}`
-        + `${funds.G ? ' G is A\'s signals without the longshots (the whale paid under 20¢): the one rule '
-          + 'our data analysis kept, tested forward from its own start.' : ''}`,
-      Object.entries(funds).filter(([, x]) => x.twin && !x.pair)]];
-    const both = groups.every(([, , list]) => list.length);
-    for (const [title, note, list] of groups) {
-      if (!list.length) continue;
-      if (both) root.append(el('h3', 'fd-group', title), el('p', 'tiny fd-group-note', note));
-      const cards = el('div', 'fd-cards');
-      for (const [code, f] of list) cards.append(card(code, f));
-      root.append(cards);
-    }
+    root.append(el('p', 'tiny fd-group-note', 'A, B and C buy and sell at the whale\'s own price, in the same second: '
+      + 'what a perfect copy would make. '
+      + (F.fee_basis?.valued_from
+        ? `From ${niceDate(istDay(F.fee_basis.switch))} ${istClock(F.fee_basis.switch)} IST every new copy and sale `
+          + 'pays its market\'s own Polymarket fee, and open bets are valued at what they would sell for right now '
+          + `(since ${istClock(F.fee_basis.valued_from)} IST). Trades booked before then kept the flat 5% fee `
+          + 'estimate: redoing them would change the cash, and so which later bets were affordable.'
+        : 'Their fees are a flat 5% estimate and their open bets are valued at the quoted price.')));
+    const cards = el('div', 'fd-cards');
+    for (const [code, f] of Object.entries(funds)) cards.append(card(code, f));
+    root.append(cards);
     root.append(livePanel(F));
     const f = funds[R.sel];
     const nothingYet = Object.values(F.funds).every((x) => !x.copied && !x.open_n && !x.closed_n);
@@ -965,11 +693,7 @@ export function initFund(ctx) {
       root.append(el('p', 'hint fd-full', `Fund ${R.sel} is fully invested: ${usd(f.cash)} cash, ${f.open_n} bets open. `
         + `New signals are missed (${f.missed_cash} so far) until bets close and pay back.`));
     }
-    const parts = f.twin
-      ? [dNote(f, R.sel), R.sel === 'D' ? rulesPanel() : null, R.sel === 'G' ? gPanel(f) : null,
-        R.sel === 'G' ? watchPanel() : null, dayTable(f), weekTable(f), dCatTable(f), openList(f), closedList(f),
-        dSkips(f, R.sel)]
-      : [dayTable(f), weekTable(f), catTable(f), lateNote(f), openList(f), closedList(f), skips(f, R.sel)];
+    const parts = [dayTable(f), weekTable(f), catTable(f), lateNote(f), openList(f), closedList(f), skips(f, R.sel)];
     for (const part of parts) {
       if (part) root.append(part);
     }
