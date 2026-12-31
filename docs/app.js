@@ -1765,7 +1765,7 @@ import('./fund.js?v=20261226b').then(({initFund}) => {
     openDrawer, CAT_LABEL, relayURL: relayUrl, categorize: categorizeClient});
   if (state.view === 'fund') { state.fundUI.render(); state.fundUI.tick(); }
 }).catch(() => { $('#fund-root').textContent = 'The paper funds could not load. Reload to retry.'; });
-import('./news.js?v=20261226a').then(({initNews}) => {
+import('./news.js?v=20270101a').then(({initNews}) => {
   state.newsUI = initNews({state, el, displayName, money, snapshotJSON, marketLink, openDrawer});
   if (state.view === 'news') { state.newsUI.render(); state.newsUI.tick(); }
 }).catch(() => { $('#news-root').textContent = 'The news board could not load. Reload to retry.'; });

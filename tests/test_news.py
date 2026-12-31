@@ -162,6 +162,37 @@ class ViewTest(unittest.TestCase):
             self.assertLessEqual(len(pts), 602)
             self.assertEqual((pts[0], pts[-1]), ([T0, 1000.0], [T0 + 60 * (n - 1), 1000.0 + n - 1]))
         self.assertIsNone(news.fund_view(s)['rebuilt'])
+        self.assertIsNone(news.fund_view(s)['live'])
+
+    def test_live_counts_only_bets_after_the_rebuilt_stretch(self):
+        s = fresh()
+        s['rebuilt'] = {'from': T0, 'to': T0 + 100}
+        def closed(ts, pnl):
+            return {'id': ts, 'ts': ts, 'close_ts': ts + 9, 'pnl': pnl, 'won': pnl > 0, 'how': 'settled', 'price': .5,
+                    'whale_price': .5, 'cost': 25.0, 'sold_frac': 0, 'event': 'E', 'label': 'Yes on A'}
+        def opened(ts):
+            return {'id': ts, 'ts': ts, 'token': 'Y', 'condition': CID, 'event': 'Fed decision', 'price': .5,
+                    'whale_price': .5, 'shares': 50.0, 'left': .5, 'cost': 25.0, 'fee': .5,
+                    'sales': [{'usd': 14.0, 'fee': .25}]}
+        s['closed'] = [closed(T0 + 100, 300.0), closed(T0 + 101, 4.0), closed(T0 + 102, -25.0)]
+        s['open'] = [opened(T0 + 50), opened(T0 + 103)]
+        s['live_points'] = [[T0 + 100, 0.0]]
+        news.settle_and_mark(s, Markets(), T0 + 200, lambda p: 15.0)
+        f = news.fund_view(s)
+        live = f['live']
+        # the open one: 15 left at the bid + 14 - .25 sold, less 25.5 paid
+        self.assertEqual((live['pnl'], live['realized'], live['unrealized']), (-17.75, -21.0, 3.25))
+        self.assertEqual((live['open_n'], live['closed_n'], live['won'], live['events']), (1, 2, 1, 2))
+        self.assertEqual(live['best']['pnl'], 4.0)
+        self.assertEqual(live['points'], [[T0 + 100, 0.0], [T0 + 200, -17.75]])
+        self.assertEqual(f['open'][0]['pnl_now'], 3.25)
+
+    def test_the_live_line_starts_from_the_published_points(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(news._live_seed(d, 7), [[7, 0.0]])
+            Path(d, 'live_from_21dec.json').write_text(json.dumps({'since': 7, 'points': [[7, 0], [9, 2.5]]}))
+            self.assertEqual(news._live_seed(d, 7), [[7, 0], [9, 2.5]])
+            self.assertEqual(news._live_seed(d, 8), [[8, 0.0]])
 
 
 class ReadTest(unittest.TestCase):

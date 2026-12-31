@@ -53,6 +53,12 @@ listed that day. The owner asked for the account as it would have stood had the 
 replayed on 21 Dec through step() above, unchanged, over every real fill, with each update's 10 biggest wallets
 rebuilt from the fills and the recorded merges and conversions up to that moment only. state["rebuilt"] holds the
 stretch and what the account really did in it; the page marks both.
+
+LIVE ONLY
+---------
+fund["live"] counts nothing but the bets copied after the rebuilt stretch, picked and priced as they happened. Its
+line is state["live_points"], one point a run; the first run took the points from 21 Dec out of
+live_from_21dec.json, which were summed from the open and closed bets of every news.json published since.
 """
 
 from __future__ import annotations
@@ -81,7 +87,7 @@ LAG_S = NEXT_S + 60      # replay only whale fills old enough to have 5 minutes 
 MAX_PAGES = 40           # 500 fills a page, per market and per run
 AHEAD_DAYS = 45          # events released within this many days are listed (the next Fed meeting)
 KEEP_DAYS = 3            # ... and those released this many days ago, until they settle
-KEEP_CLOSED = 300
+KEEP_CLOSED = 1000       # totals are summed from this list, so it must outlast the account
 SOLD_OUT = 0.02
 
 # (name, title pattern, tz, local time, group, instruments)
@@ -399,6 +405,37 @@ def step(state: dict, fills: list[dict], takers: dict[str, list], market: Callab
     return signals
 
 
+def _open_pnl(p: dict) -> float:
+    """An open bet's profit so far: what is left at its mark, plus what was sold, less cost and fee."""
+    return (p["shares"] * p["left"] * p.get("mark", p["price"]) + sum(s["usd"] - s["fee"] for s in p["sales"])
+            - p["cost"] - p["fee"])
+
+
+def _live(state: dict) -> tuple[list[dict], list[dict]]:
+    """(open, closed) bets copied after the rebuilt stretch."""
+    since = state["rebuilt"]["to"]
+    return [p for p in state["open"] if p["ts"] > since], [x for x in state["closed"] if x["ts"] > since]
+
+
+def live_view(state: dict) -> dict | None:
+    if not state.get("rebuilt"):
+        return None
+    o, c = _live(state)
+    pts = state.get("live_points") or []
+    best = max(c, key=lambda x: x["pnl"], default=None)
+    realized, unrealized = sum(x["pnl"] for x in c), sum(map(_open_pnl, o))
+    return {"since": state["rebuilt"]["to"], "pnl": round(realized + unrealized, 2), "realized": round(realized, 2),
+            "unrealized": round(unrealized, 2), "open_n": len(o), "closed_n": len(c), "won": sum(x["won"] for x in c),
+            "events": len({x["event"] for x in [*o, *c]}),
+            "best": best and {"event": best["event"], "label": best["label"], "pnl": round(best["pnl"], 2)},
+            "points": _thin(pts)}
+
+
+def _thin(pts: list) -> list:
+    """The whole life of a line in about 600 points, the last one always kept."""
+    return [[t, round(v, 2)] for t, v in [*pts[:-1][::len(pts) // 600 + 1], *pts[-1:]]]
+
+
 def settle_and_mark(state: dict, market: Callable, now: int, sell_value: Callable[[dict], float | None]) -> None:
     """Pay out what settled with no known close time, value the rest at what it would sell for now."""
     for p in list(state["open"]):
@@ -421,6 +458,9 @@ def settle_and_mark(state: dict, market: Callable, now: int, sell_value: Callabl
             p["mark"] = v / rem if rem > 1e-12 else 0.0
     value = sum(p["shares"] * p["left"] * p.get("mark", p["price"]) for p in state["open"])
     state["points"].append([now, round(state["cash"] + value, 4)])
+    if state.get("rebuilt"):
+        o, c = _live(state)
+        state.setdefault("live_points", []).append([now, round(sum(map(_open_pnl, o)) + sum(x["pnl"] for x in c), 2)])
     state["closed"] = sorted(state["closed"], key=lambda x: x["close_ts"])[-KEEP_CLOSED:]
     keep = ist_day(now - 2 * 86400)
     state["eps"] = {k: v for k, v in state["eps"].items() if k.rsplit("|", 1)[1] >= keep}
@@ -437,12 +477,11 @@ def fund_view(state: dict) -> dict:
     open_rows = []
     for p in sorted(state["open"], key=lambda p: -p["ts"]):
         val = p["shares"] * p["left"] * p.get("mark", p["price"])
-        got = sum(s["usd"] - s["fee"] for s in p["sales"])
         open_rows.append({**{k: p.get(k) for k in ("id", "event", "title", "slug", "label", "whale", "whale_name",
                                                    "ts", "fills", "delay_s")},
                           "whale_price": r(p["whale_price"], 4), "price": r(p["price"], 4),
                           "mark": r(p.get("mark"), 4), "quoted": r(p.get("quoted"), 4),
-                          "cost": r(p["cost"] + p["fee"]), "value": r(val), "pnl_now": r(val + got - p["cost"] - p["fee"]),
+                          "cost": r(p["cost"] + p["fee"]), "value": r(val), "pnl_now": r(_open_pnl(p)),
                           "sold_frac": r(1 - p["left"], 4), "settling": "resolved_seen" in p})
     copies = [*state["open"], *closed]
     gap = [c["price"] - c["whale_price"] for c in copies if c.get("whale_price")]
@@ -458,7 +497,7 @@ def fund_view(state: dict) -> dict:
             "fees": r(state.get("fees", 0.0)),
             "gap_cents": r(100 * sum(gap) / len(gap), 2) if gap else None,
             "counts": state["counts"], "max_dd": r(dd), "rebuilt": state.get("rebuilt"),
-            "points": [[t, r(v)] for t, v in [*pts[:-1][::len(pts) // 600 + 1], pts[-1]]],     # the whole life, thinned
+            "live": live_view(state), "points": _thin(pts),
             "open": open_rows,
             "closed": [{**x, "pnl": r(x["pnl"]), "price": r(x["price"], 4), "whale_price": r(x["whale_price"], 4),
                         "cost": r(x["cost"])} for x in sorted(closed, key=lambda x: -x["close_ts"])]}
@@ -567,6 +606,15 @@ def build_board(now: int, workers: int, log) -> tuple[list[dict], dict, dict, in
     return events, top, markets, failed
 
 
+def _live_seed(out_dir: str, since: int) -> list:
+    try:
+        with open(os.path.join(out_dir, "live_from_21dec.json"), encoding="utf-8") as fh:
+            seed = json.load(fh)
+    except (OSError, ValueError):
+        seed = {}
+    return seed["points"] if seed.get("since") == since else [[since, 0.0]]
+
+
 def build_news(*, now_ts: int, out_dir: str, workers: int = 6, log=print) -> dict[str, Any]:
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, "state.json")
@@ -612,6 +660,8 @@ def build_news(*, now_ts: int, out_dir: str, workers: int = 6, log=print) -> dic
         if until > start:
             signals = step(state, fills, takers, market, closed, until, rates)
             state["cursor"] = until
+        if state.get("rebuilt") and "live_points" not in state:
+            state["live_points"] = _live_seed(out_dir, state["rebuilt"]["to"])
         books = _books_now(sorted({p["token"] for p in state["open"]}))
         settle_and_mark(state, market, now_ts, lambda p: _sell_now(p, books))
         state["last_run"] = {"at": now_ts, "from": start, "to": state["cursor"], "fills": len(fills),

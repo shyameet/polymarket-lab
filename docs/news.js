@@ -162,7 +162,7 @@ export function initNews(ctx) {
   }
 
   /* ── the $1,000 copy account ── */
-  function equityChart(f) {
+  function equityChart(f, label = 'Copy account equity since it opened') {
     const pts = f.points || [];
     if (pts.length < 3) return el('p', 'tiny', 'The line starts after a few updates.');
     const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
@@ -177,7 +177,7 @@ export function initNews(ctx) {
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', 'Copy account equity since it opened');
+    svg.setAttribute('aria-label', label);
     const base = document.createElementNS(ns, 'line');
     for (const [k, v] of Object.entries({ x1: 0, x2: W, y1: Y(f.start), y2: Y(f.start), stroke: '#5a5852',
       'stroke-dasharray': '4 4', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' })) base.setAttribute(k, v);
@@ -199,6 +199,31 @@ export function initNews(ctx) {
     axis.append(el('span', null, istWhen(t0)), el('span', null, istWhen(t1)));
     wrap.append(axis);
     return wrap;
+  }
+
+  /* ── only what was copied as it happened, after the rebuilt stretch ── */
+  function liveSection(L) {
+    const box = el('div', 'nw-live');
+    const day = istWhen(L.since).split(',')[0];
+    box.append(el('h3', 'fd-group', `Live bets only, since ${day}`));
+    box.append(el('p', 'nw-lead', `Counts only bets copied live after ${day}, with none of the rebuilt ones. They share the `
+      + 'account\'s cash with the older bets, so this is their profit in dollars, not a second $1,000 account.'));
+    const tiles = el('div', 'nw-tiles');
+    const tile = (k, v, cls, sub) => {
+      const d = el('div', 'nw-tile');
+      d.append(el('span', 'nw-k', k), el('b', cls, v), el('span', 'tiny', sub));
+      tiles.append(d);
+    };
+    tile('Live profit / loss', signed(L.pnl), tone(L.pnl), `${signed(L.realized)} closed · ${signed(L.unrealized)} open`);
+    tile('Won / closed', L.closed_n ? `${L.won} / ${L.closed_n}` : '—', '', L.closed_n < 100
+      ? 'about 100 closed bets needed to judge' : 'enough closed bets to judge');
+    tile('Open bets', String(L.open_n), '', `${L.events} news events in all`);
+    if (L.best && L.closed_n > 1) {
+      const rest = L.pnl - L.best.pnl;
+      tile('Without the best bet', signed(rest), tone(rest), `best closed bet ${signed(L.best.pnl)}`);
+    }
+    box.append(tiles, equityChart({ points: L.points, start: 0 }, `Profit of the live bets since ${day}`));
+    return box;
   }
 
   function fundSection(F) {
@@ -242,6 +267,7 @@ export function initNews(ctx) {
       + `${c.missed_cash || 0} missed for cash, ${c.held || 0} skipped (already held). `
       + `${c.partial_exits || 0} exits found too few buyers and kept part of the bet.`));
     sec.append(equityChart(f));
+    if (f.live) sec.append(liveSection(f.live));
 
     sec.append(el('h3', 'fd-group', 'Open bets'));
     if (!f.open.length) sec.append(el('p', 'tiny', 'None open.'));
